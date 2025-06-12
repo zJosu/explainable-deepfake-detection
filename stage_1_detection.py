@@ -1,19 +1,12 @@
 # coding: utf-8
-# author: Xiao Guo
+# author: Xiao Guo and Xiufeng Song
 import json
 import os
-os.environ["CUDA_VISIBLE_DEVICES"]='0'
 import numpy as np
-import random
 import subprocess
-from datetime import datetime
 import logging
-import sys,signal
-from torch.utils import data
 from tensorboardX import SummaryWriter
-import matplotlib.pyplot as plt
 import datetime
-import time
 from tqdm import tqdm
 
 import torch
@@ -78,7 +71,7 @@ _seed_id = 100
 torch.backends.cudnn.deterministic = True
 torch.manual_seed(_seed_id)
 
-exp_name = 'stage_1_baseline'
+exp_name = 'stage_1'
 model_name = exp_name
 model_path = './checkpoints'
 model_path = os.path.join(model_path, model_name)
@@ -87,7 +80,7 @@ model_path = os.path.join(model_path, model_name)
 if not os.path.exists(model_path):
     subprocess.call(f"mkdir -p {model_path}", shell=True)
     
-gpus = 2
+gpus = 1
 
 # logger for training
 logger = init_logger(__name__)
@@ -99,7 +92,7 @@ logger.addHandler(out_handler)
 
 ## Hyper-params #######################
 hparams = {
-            'epochs': 200, 'batch_size': 32, 'basic_lr': 1e-3, 'fine_tune': True, 'use_laplacian': True, 'step_factor': 0.4, 
+            'epochs': 200, 'batch_size': 80, 'basic_lr': 1e-3, 'fine_tune': True, 'use_laplacian': True, 'step_factor': 0.4, 
             'patience': 6, 'weight_decay': 1e-06, 'lr_gamma': 2.0, 'use_magic_loss': True, 'feat_dim': 2048, 'drop_rate': 0.2, 
             'skip_valid': False, 'rnn_type': 'LSTM', 'rnn_hidden_size': 256, 'num_rnn_layers': 1, 'rnn_drop_rate': 0.2, 
             'bidir': True, 'merge_mode': 'concat', 'perc_margin_1': 0.95, 'perc_margin_2': 0.95, 'soft_boundary': False, 
@@ -135,12 +128,13 @@ soft_boundary = hparams['soft_boundary']
 use_sched_monitor = hparams['use_sched_monitor']
 level = hparams['level']    # 'frame' or 'video'
 valid_step = hparams['valid_step']
+valid_step = 50
 
 logger.info(hparams)
 ########################################
 
 accum_grad_loop = batch_size
-workers_per_gpu = 4
+workers_per_gpu = 12
 
 h5_dataset_root = "/user/guoxia11/cvlshare/cvl-guoxia11/FaceForensics_HiFiNet"  ## put your data root here
 h5_dataset_train_split_fn = './utils/FFPP_split/train.json'
@@ -152,7 +146,6 @@ val_transformation_cfg = get_val_transformation_cfg()
 
 train_dataset = ImageFolderH5Dataset(data_root=h5_dataset_root, transform_cfg=train_transformation_cfg, split_fn=h5_dataset_train_split_fn)
 val_dataset = ImageFolderH5Dataset(data_root=h5_dataset_root, transform_cfg=train_transformation_cfg, split_fn=h5_dataset_val_split_fn)
-
 train_generator = get_dataloader(dataset=train_dataset, mode='train', bs=batch_size, drop_last=True, workers=workers_per_gpu * gpus)
 val_generator = get_dataloader(dataset=val_dataset, mode='test', bs=1, workers=workers_per_gpu * gpus)
 
@@ -165,15 +158,7 @@ model = M2F2Det(
     deepfake_encoder_name='efficientnet_b4',
     hidden_size=1792,
 )
-# Move the model to device
-model = model.to(device)
 
-if torch.cuda.device_count() > 1:
-    print(f"Using {torch.cuda.device_count()} GPUs")
-    model = torch.nn.DataParallel(model)
-
-# Ensure the model is on the GPU
-model = model.to(device)
 llava_vision_tower = torch.load('./utils/weights/vision_tower.pth', weights_only=True)
 vision_tower_dict = {}
 for k, v in llava_vision_tower.items():
@@ -182,15 +167,13 @@ if model.clip_vision_encoder is not None:
     model.clip_vision_encoder.model.load_state_dict(vision_tower_dict, strict=True)
     print('Load Llava Vision Tower.')
 
-logger.info(model)
-model = model.to(device)
-model = torch.nn.DataParallel(model).to(device)     
+# logger.info(model)
+model = torch.nn.DataParallel(model)
+model = model.cuda()
 
-## Fine-tuning functions
-params_to_optimize = model.parameters()
 ## Attention!!! Only the parameters that is declared in the models "assign_lr_dict_list()" will be optimized.
-optimizer = torch.optim.Adam(model.module.assign_lr_dict_list(lr=basic_lr), weight_decay=weight_decay)
-
+params_dict_list = model.module.assign_lr_dict_list(lr=basic_lr)
+optimizer = torch.optim.Adam(params_dict_list, weight_decay=weight_decay)
 lr_scheduler = ReduceLROnPlateau(optimizer, mode='min', factor=step_factor, min_lr=1e-08, patience=patience, cooldown=5, verbose=True)
 criterion = nn.CrossEntropyLoss()
 mask_criterion = nn.BCELoss()
@@ -202,7 +185,15 @@ val_loss = np.inf
 ## Saver object and data config
 data_config = DataConfig(model_path, model_name)
 saver = Saver(model, optimizer, lr_scheduler, data_config, starting_time, hours_limit=23, mins_limit=0)
-print('Skip Loading the pre-trained weights!!!!!')
+
+# print('Skip Loading the pre-trained weights!!!!!')
+epoch_init=epoch=ib=ib_off=before_train=0
+load_model_path = os.path.join(model_path,'current_model_180.pth')
+val_loss = np.inf
+if os.path.exists(load_model_path):
+    logger.info(f'Loading weights, optimizer and scheduler from {load_model_path}...')
+    ib_off, epoch_init, scheduler, val_loss = torch_load_model(model, optimizer, load_model_path)
+epoch_init=epoch=ib=ib_off=before_train=0
 
 ## Writer summary for tb
 tb_folder = os.path.join(model_path, 'tb_logs',model_name)
@@ -219,15 +210,14 @@ for epoch in range(epoch_init,hparams['epochs']):
     logger.info(f'Epoch ############: {epoch}')
     total_loss = 0
     total_accu = 0
-    logger.info(f"Epoch: {epoch}, learning_rate: {optimizer.param_groups[0]['lr']}")
 
     for ib, (img_batch, true_labels) in enumerate(train_generator, 1):
         original = img_batch
-        original = original.float().to(device)
+        original = original.float().cuda()
         B, C, H, W = original.shape
         img_batch = original
         
-        true_labels = true_labels.long().to(device)
+        true_labels = true_labels.long().cuda()
         optimizer.zero_grad()
         pred_out = model(img_batch, return_dict=True)
         pred_labels = pred_out['pred']
@@ -244,6 +234,7 @@ for epoch in range(epoch_init,hparams['epochs']):
 
         train_loss.backward()
         optimizer.step()
+
         if tot_iter % hparams['display_step'] == 0:
             train_logging(
                         'loss/train_loss_iter', writer, logger, epoch, saver, 
@@ -260,13 +251,13 @@ for epoch in range(epoch_init,hparams['epochs']):
                 frame_metrics = Metrics()
                 for idx, val_batch in tqdm(enumerate(val_generator, 1), total=len(val_generator), desc='valid'):
                     val_img_batch, val_true_labels = val_batch
-                    val_true_labels = val_true_labels.long().to(device)
+                    val_true_labels = val_true_labels.long().cuda()
                     if isinstance(val_img_batch, tuple) or isinstance(val_img_batch, list):
                         B, C, H, W = val_img_batch[0].shape
                     else:
                         B, C, H, W = val_img_batch.shape
                     
-                    val_img_batch = val_img_batch.float().to(device)
+                    val_img_batch = val_img_batch.float().cuda()
                     
                     val_out = model(val_img_batch, return_dict=True)
                     val_preds = val_out['pred']
@@ -295,6 +286,8 @@ for epoch in range(epoch_init,hparams['epochs']):
             logger.info(f'Val ap: {frame_metrics.roc.ap}')
             logger.info(f'Patience: {lr_scheduler.num_bad_epochs} / {patience}')
 
+            if frame_metrics.roc.auc_proba > 0.93:
+                saver.save_model(epoch,tot_iter,total_loss,before_train,force_saving=True)
+
     if epoch % hparams['save_epoch'] == 0:
         saver.save_model(epoch,tot_iter,total_loss,before_train,force_saving=True)
-    
