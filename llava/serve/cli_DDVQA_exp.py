@@ -6,7 +6,7 @@ import json
 import random
 import numpy as np
 
-
+from tqdm import tqdm
 from torch import nn
 from torchvision.transforms import transforms
 from llava.constants import IMAGE_TOKEN_INDEX, DEFAULT_IMAGE_TOKEN, DEFAULT_IM_START_TOKEN, DEFAULT_IM_END_TOKEN, DEEPFAKE_TOKEN_INDEX
@@ -40,7 +40,13 @@ def main(args):
     tokenizer, model, image_processor, context_len = load_deepfake_model(args.model_path, args.model_base, model_name, args.load_8bit, args.load_4bit, device=args.device)
     model.eval()
     model = model.to('cuda')
-    # model.load_deepfake_encoder('/home/aya/workspace/workshop/replicate/Rec_Video_Det/expts_val/0001_first_try/model_ckpt.pth', verbose=True)
+    model.load_deepfake_encoder(model.config.deepfake_model_path, verbose=True)    
+
+    eccv_dataset_root = './utils/DDVQA_images/c40/test'
+    out_dir = 'outputs/DDVQA'
+    os.makedirs(out_dir, exist_ok=True)
+
+    json_path = './utils/DDVQA_eval/c40/test.jsonl'
 
     if "llama-2" in model_name.lower():
         conv_mode = "llava_llama_2"
@@ -60,70 +66,20 @@ def main(args):
     else:
         args.conv_mode = conv_mode
     
-    h5_dataset_root = "/user/guoxia11/cvlshare/cvl-guoxia11/FaceForensics_HiFiNet"
-    h5_datasets = {}
-    datasets = ['original', 'Deepfakes', 'FaceSwap', 'NeuralTextures', 'Face2Face']
-    for dname in datasets:
-        h5_datasets[dname] = h5py.File(os.path.join(h5_dataset_root, f'FF++_{dname}_c40.h5'), 'r')
-    with open('/research/cvl-guoxia11/deepfake_AIGC/FaceForensics/dataset/splits/train.json', 'r') as f_json:
-        img_folders = json.load(f_json)
-    
-    inp = 'next'
-    while True:
-        if inp == 'next':
-            conv = conv_templates[args.conv_mode].copy()
-            if "mpt" in model_name.lower():
-                roles = ('user', 'assistant')
-            else:
-                roles = conv.roles
 
-            dname = random.choice(datasets)
-            handler = h5_datasets[dname]
-            label = 0 if dname == 'original' else 1
-            if label == 0:
-                img_keys = [x for sublist in img_folders for x in sublist]
-            else:
-                tmp_img_folders = list(map(lambda x:["_".join([x[0],x[1]]),"_".join([x[1],x[0]])], img_folders))
-                img_keys = [x for sublist in tmp_img_folders for x in sublist]
-            selected_img_key = random.choice(img_keys)
-            data = handler[selected_img_key]
-            data = torch.tensor(data[:])    # [L, 224, 224, 3]
-            frame_count = random.choice(list(range(data.size(0))))
-            frame = data[frame_count]
-            image = Image.fromarray(np.uint8(frame))
-            image_record = image
+    with open(json_path, 'r') as f:
+        for image_idx, line in enumerate(tqdm(f)):
+            data = json.loads(line)
+            key = list(data.keys())[0]
+            img_id = "_".join(key.split('_')[:-1])
+            image_fn = img_id + ".jpg"
+            image_path = eccv_dataset_root+f"/{image_fn}"
+            question = data[key]['question'].strip()
+            image = load_image(image_path)
             image_size = image.size
-            print(f'Val {dname}: {selected_img_key}_{frame_count}')
-            inp = ''
-        else:
-            try:
-                inp = input(f"{roles[0]}: ")
-            except EOFError:
-                inp = ""
-            if not inp:
-                print("Input \"next\" to test a new image.")
-                continue
-            print(f"{roles[1]}: ", end="")
-
-            if image_record is not None:
-                # first message
-                # if model.config.mm_use_im_start_end:
-                #     inp = DEFAULT_IM_START_TOKEN + DEFAULT_IMAGE_TOKEN + DEFAULT_IM_END_TOKEN + '\n' + inp
-                # else:
-                #     # inp = DEFAULT_IMAGE_TOKEN + '\n' + inp
-                #     inp = inp
-                conv.append_message(conv.roles[0], inp)
-                image_record = None
-            else:
-                # later messages
-                conv.append_message(conv.roles[0], inp)
-            conv.append_message(conv.roles[1], None)
-            prompt = conv.get_prompt()
-
+    
+            prompt = f"Assistant: A chat between a curious human and an artificial intelligence assistant. The assistant gives helpful, detailed, and polite answers to the human's questions.###Human: <image>\n<deepfake>\n{question} ###Assistant:"
             input_ids = tokenizer_hybrid_token(prompt, tokenizer, IMAGE_TOKEN_INDEX, DEEPFAKE_TOKEN_INDEX, return_tensors='pt').unsqueeze(0).to(model.device)
-            stop_str = conv.sep if conv.sep_style != SeparatorStyle.TWO else conv.sep2
-            keywords = [stop_str]
-            streamer = TextStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True)
             with torch.inference_mode():
                 output = model.generate(
                     input_ids,
@@ -131,22 +87,28 @@ def main(args):
                     image_sizes=[image_size],
                     deepfake_inputs=[image],
                     do_sample=False,
-                    streamer=streamer,
                     num_beams=1,
-                    max_new_tokens=128,
+                    max_new_tokens=512,
                     use_cache=True,
                     output_hidden_states=True,
                     return_dict_in_generate=True)
             output_ids = output['sequences']
 
             outputs = tokenizer.decode(output_ids[0]).strip()
-            conv.messages[-1][-1] = outputs
-
-
+            answer = {
+                "key": key,
+                "image": image_fn,
+                "prompt": prompt,
+                "text": outputs,
+                # "model_id": model_id,
+                "metadata": {}
+            }
+            with open(os.path.join(out_dir, 'DDVQA_exp_c40.jsonl'), 'a') as f:
+                f.write(json.dumps(answer) + '\n')
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model-path", type=str, default="facebook/opt-350m")
+    parser.add_argument("--model-path", type=str, default="/user/guoxia11/cvlshare/cvl-guoxia11/M2F2_Det/llava-1.5-7b-densenet121-deepfake")
     parser.add_argument("--model-base", type=str, default=None)
     # parser.add_argument("--image-file", type=str, required=True)
     parser.add_argument("--device", type=str, default="cuda")

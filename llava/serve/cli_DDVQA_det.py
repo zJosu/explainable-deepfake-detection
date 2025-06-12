@@ -42,6 +42,17 @@ def main(args):
     model = model.to('cuda')
     model.load_deepfake_encoder(model.config.deepfake_model_path, verbose=True)    
 
+    eccv_dataset_root = './utils/DDVQA_images/c40/test'
+    out_dir = 'outputs/DDVQA'
+    os.makedirs(out_dir, exist_ok=True)
+
+    # Get list of all images in dataset root
+    image_files = []
+    for root, dirs, files in os.walk(eccv_dataset_root):
+        for file in files:
+            if file.lower().endswith(('.jpg')):
+                image_files.append(os.path.join(root, file))
+
     if "llama-2" in model_name.lower():
         conv_mode = "llava_llama_2"
     elif "mistral" in model_name.lower():
@@ -60,18 +71,14 @@ def main(args):
     else:
         args.conv_mode = conv_mode
     
-    # eccv_dataset_root = '/home1/songxiufeng/data/ff++_eccv/images'
-    eccv_dataset_root = '/user/guoxia11/cvlshare/cvl-guoxia11/M2F2_Det/image_text_pair/M2F2_json/DDVQA/images'
-    images = sorted(os.listdir(eccv_dataset_root))
-    out_dir = 'outputs/deepfake'
-    os.makedirs(out_dir, exist_ok=True)
-    
-    for image_idx, image_fn in tqdm(enumerate(images)):
-        image = load_image(os.path.join(eccv_dataset_root, image_fn))
+    # with open(json_path, 'r') as f:
+    #     for image_idx, line in enumerate(tqdm(f)):
+    for image_idx, image_fn in enumerate(tqdm(image_files)):
+        image_path = image_fn
+        image = load_image(image_path)
         image_size = image.size
- 
-        prompt = "Assistant: A chat between a curious human and an artificial intelligence assistant. The assistant gives helpful, detailed, and polite answers to the human's questions.###Human: <image>\n <deepfake>\n Is the image real or fake? ###Assistant:"
-        # prompt = "Assistant: A chat between a curious human and an artificial intelligence assistant. The assistant gives helpful, detailed, and polite answers to the human's questions.###Human: <image>\n <deepfake>\n Determine the authenticity of this image ###Assistant:"
+
+        prompt = f"Assistant: A chat between a curious human and an artificial intelligence assistant. The assistant gives helpful, detailed, and polite answers to the human's questions.###Human: <image>\n <deepfake>\n Determine the authenticity. Is the image real or fake? ###Assistant:"
         input_ids = tokenizer_hybrid_token(prompt, tokenizer, IMAGE_TOKEN_INDEX, DEEPFAKE_TOKEN_INDEX, return_tensors='pt').unsqueeze(0).to(model.device)
         with torch.inference_mode():
             output = model.generate(
@@ -88,23 +95,16 @@ def main(args):
         output_ids = output['sequences']
 
         outputs = tokenizer.decode(output_ids[0]).strip()
-        # with open(os.path.join(out_dir, 'llava_val.txt'), 'a') as f:
-        #     # f.write(f"{{\"image\": \"{image_fn}\", \"response\": \"{outputs[:128]}\"}}\n")
-        #     f.write(f"{{\"image\": \"{image_fn}\", \"response\": \"{outputs}\"}}\n")
-
         answer = {
+            # "key": key,
             "image": image_fn,
-            # "question_id": question_id,
             "prompt": prompt,
             "text": outputs,
             # "model_id": model_id,
             "metadata": {}
         }
-        with open(os.path.join(out_dir, 'demo.jsonl'), 'a') as f:
+        with open(os.path.join(out_dir, 'DDVQA_det_c40.jsonl'), 'a') as f:
             f.write(json.dumps(answer) + '\n')
-
-        if image_idx > 10:
-            break
 
 
 if __name__ == "__main__":
