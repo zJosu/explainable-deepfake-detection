@@ -1,245 +1,57 @@
-# Rethinking Vision-Language Model in Face Forensics: Multi-Modal Interpretable Forged Face Detector
+# Explainable Deepfake Detection
 
-<div align="center">
-  
-[![arXiv](https://img.shields.io/badge/Arxiv-2503.20188-b31b1b.svg?logo=arXiv)](https://arxiv.org/abs/2503.20188) 
-[![License](https://img.shields.io/badge/License-MIT%20-yellow)](./LICENSE) 
-[![hf_space](https://img.shields.io/badge/🤗-Huggingface%20Checkpoint-blue.svg)](https://huggingface.co/CHELSEA234/llava-v1.5-7b-M2F2-Det)
-<br>
-![Visitors](https://visitor-badge.laobi.icu/badge?page_id=CHELSEA234.M2F2_Det)
-[![Home Page](https://img.shields.io/badge/project_page-m2f2_det-cyan)](https://m2f2-net.github.io/M2F2-Page/)
+An adaptation of **M2F2-Det** to detect, and explain, AI-generated face images, including images from diffusion models.
 
-</div>
-  
-This repository contains the implementation and datasets for the paper: Rethinking Vision-Language Model in Face Forensics: Multi-Modal Interpretable Forged Face Detector. 
+This is a university project for *Machine Learning II* (MSc, Mondragon Unibertsitatea), developed in February and March 2026 by a team of two. It builds on the original M2F2-Det code and adds a single-image inference script, a Colab notebook, fine-tuning scripts, a diagnosis of why the released model fails on diffusion images, Grad-CAM visualisations, and a separate benchmark of three other detectors.
 
-The paper ([ArXiv](https://arxiv.org/pdf/2503.20188)) is presented in CVPR 2025 (Oral), and our [project page](https://m2f2-net.github.io/M2F2-Page/) is available. 
+## Credit and license
 
-<details>
-<summary>Abstract</summary>
-  
-> Deepfake detection is a long-established research topic vital for mitigating the spread of malicious misinformation.
-Unlike prior methods that provide either binary classification results or textual explanations separately, we introduce a novel method capable of generating both simultaneously. Our method harnesses the multi-modal learning
-capability of the pre-trained CLIP and the unprecedented
-interpretability of large language models (LLMs) to enhance both the generalization and explainability of deepfake detection. Specifically, we introduce a multi-modal
-face forgery detector (M2F2-Det) that employs tailored
-face forgery prompt learning, incorporating the pre-trained
-CLIP to improve generalization to unseen forgeries. Also,
-M2F2-Det incorporates an LLM to provide detailed textual explanations of its detection decisions, enhancing interpretability by bridging the gap between natural language
-and subtle cues of facial forgeries. Empirically, we evaluate M2F2-Det on both detection and explanation generation tasks, where it achieves state-of-the-art performance,
-demonstrating its effectiveness in identifying and explaining diverse forgeries.
+The model and most of the code come from the paper:
 
-</details>
+> Xiao Guo, Xiufeng Song, Yue Zhang, Xiaohong Liu, Xiaoming Liu. *Rethinking Vision-Language Model in Face Forensics: Multi-Modal Interpretable Forged Face Detector.* CVPR 2025 (Oral). [arXiv:2503.20188](https://arxiv.org/abs/2503.20188) · [original repository](https://github.com/CHELSEA234/M2F2_Det)
 
-<p align="center">
-  <img src="asset/teaser.png" alt="Overview" width="700">
-</p>
+The full history of the original repository is preserved here, with its original authors. The code is released under the MIT license (see [LICENSE](LICENSE)); the original README is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md). Datasets and pretrained checkpoints keep their own licenses; follow the original repository to obtain the FaceForensics++ and DD-VQA data and the released checkpoint. The DD-VQA face images are not included here.
 
-## Updates
-* **[2025.07.10]** 🎉🎉🎉 Our [project page](https://m2f2-net.github.io/M2F2-Page/) is available.~
-* **[2025.06.13]** 🎉🎉🎉 The first version of the code is released. See you at CVPR25.~
+## What M2F2-Det does
 
-## Setup
-### Dataset
+M2F2-Det combines a CLIP ViT-L/14 image encoder, a DenseNet-121 deepfake encoder and a bridge adapter to classify a face as real or fake, and connects them to a LLaVA-7B language model that explains the verdict in natural language. See the paper for the details.
 
-**FF++**: We offer a preprocessed FF++ dataset in the HDF5 file format [Google Drive](https://drive.google.com/drive/folders/1ovuurFCkBfmcMq7HKO5ph36U1QyL75UA?usp=sharing). The dataset consists of approximately $300$ GB of data for compression levels c23 and c40, following the naming convention ```FF++_{manipulation_type}_{compression rate}.h5```. Each file is structured as follows:
-```
-FF++_Deepfakes_c23.h5:
-FF++_Deepfakes_c40.h5
-FF++_Face2Face_c23.h5
-FF++_Face2Face_c40.h5
-```
+## What this project adds
 
-**FF++ (test only)**: To quickly evaluate the detection performance, one can obtain the FF++_test_only version (around $6.7$ G) from [[Google Drive]](https://drive.google.com/file/d/1tQ0ZwsXXX-K9aWYhn_ELLgViP-T4MC70/view?usp=drive_link).
+| Path | Contents |
+|------|----------|
+| `infer_single_image.py` | Classify one image with the M2F2-Det detector from the command line. |
+| `M2F2_Det_Colab.ipynb` | Notebook that runs the full pipeline (detection and explanation) on Google Colab. |
+| `finetune_aigen/` | Scripts to fine-tune for AI-generated images: `prepare_dataset.py`, `stage_1_finetune.py`, `stage_23_finetune.py`, `generate_ddvqa_data.py`, `evaluate.py`. Design notes in [PLAN_AIGEN_FINETUNE.md](PLAN_AIGEN_FINETUNE.md). |
+| `M2F2_Det_Finetune_AIGen.ipynb` | Colab notebook with the fine-tuning runs, the diagnosis, the retraining, and Grad-CAM on the DenseNet branch (cell 20). Outputs are cleared in this repository. |
+| `3models_clean/` | Separate implementations of three other detectors, CIFAKENet, AIDE and ZED, with tests. See [its README](3models_clean/aigi_detection/README.md). |
 
-   
-**DDVQA**: we have provide a c40 version DDVQA in ```utils/DDVQA_images/c40.zip``` or one can download it from the DDVQA's [[Project Page]](https://github.com/Reality-Defender/Research-DD-VQA).
+## Findings
 
-### Environment
-We build on the environment based on LLaVA-v1.5, such as ```pytorch==2.0.1+cu117 torchvision==0.16.2```. It can be created by
-```bash
-conda env create -f environment.yml
-```
+1. **First fine-tuning (GAN faces).** The Stage 1 detector reached 99.7 % validation accuracy at epoch 10 on GAN-generated faces versus real faces.
+2. **Failure on diffusion images.** In our manual tests with images from a diffusion model, this model classified them as real. Inspecting its internal signals showed that both the CLIP branch and the DenseNet branch voted "real", which is consistent with a domain mismatch: it had never seen diffusion artifacts.
+3. **Retraining with diffusion faces.** We retrained using Stable Diffusion face images ([tobecwb/stable-diffusion-face-dataset](https://github.com/tobecwb/stable-diffusion-face-dataset), CC BY 4.0) together with real faces. Validation accuracy reached 100 %.
 
-## Usage and Inference
+Please read these results with caution:
 
-First, please download the pre-trained CLIP image encoder of LLaVA and put it in `utils/weights`: [[Google Drive]](https://drive.google.com/file/d/19oEpKB96xJVSrwkLV0ewje-W2dfBAR58/view?usp=drive_link).
+- The 100 % validation score comes from the same distribution as the training data, so it most likely reflects overfitting to that domain, not general detection of diffusion images.
+- We did not benchmark other generators (for example Grok, DALL·E or Midjourney) in a controlled way, so no claim is made about them.
+- The `3models_clean` results saved in the repository come from a smoke test on CPU with 100 images. They are close to chance level and are **not** a meaningful comparison between CIFAKENet, AIDE and ZED.
 
-#### Detection performance: 
-Download **FF++ (test only)** and moify this [line](./stage_1_detection_inference.py#L145). Then put M2F2-Det's detector-only weights [[Google Drive]](https://drive.google.com/file/d/1X1ZUZkCwqg9mrsqoOS0EoO3v5WABNBAw/view?usp=drive_link) in`checkpoints/stage_1` and run:
+## Usage
+
+Install the environment as in the [original instructions](docs/UPSTREAM_README.md) (PyTorch, LLaVA dependencies) and download the released M2F2-Det checkpoint. Then, for a single image:
 
 ```bash
-bash stage_1_inference.sh
+python infer_single_image.py --image path/to/image.jpg
 ```
 
-#### Explanation performance:
-Run the eval code as follows to get the numerical scores on our pre-cached results:
-```bash
-python eval/eval_judgement.py
-python eval/eval_explanation.py
-```
+Run `python infer_single_image.py --help` for the weights, vision tower and device options. A GPU is required for the language model; the Colab notebooks are the easiest way to reproduce the experiments.
 
-First please unzip ```utils/DDVQA_images/c40.zip``` and put M2F2-Det weights [[Hugging Face]](https://huggingface.co/CHELSEA234/llava-v1.5-7b-M2F2-Det) under ```checkpoints```:
-```bash
-cd checkpoints
-git lfs clone https://huggingface.co/CHELSEA234/llava-v1.5-7b-M2F2-Det
-cd ..
-bash stage_3_inference_det.sh  ## results into outputs/DDVQA/DDVQA_det_c40.jsonl 
-bash stage_3_inference_exp.sh  ## results into outputs/DDVQA/DDVQA_exp_c40.jsonl 
-```
-
-## Gradio Demo:
-We set up our demo based on the awesome LLaVA repos at [link](https://github.com/haotian-liu/LLaVA?tab=readme-ov-file#demo).
-
-To launch a Gradio demo locally, please run the following commands one by one.
-
-1. Launch a controller
-`python -m llava.serve.controller --host 0.0.0.0 --port 10000
-`
-
-2. Launch a gradio web server
-`python -m llava.serve.gradio_web_server --controller http://localhost:10000 --model-list-mode reload
-`
-
-3. Launch a model worker
-`python -m llava.serve.model_worker --host 0.0.0.0 --controller http://localhost:10000 --port 40000 --worker http://localhost:40000 --model-path $M2F2-Det_checkpoint$
-`
-
-4. For a better user experience, please first check out cropped images from ```utils/DDVQA_images/``` with the prompt "**Determine the authenticity of this image**".
-
-## Train 
-
-#### Stage-1: A Binary Detector Training.
-After setting up the dataset and environment, please run the following command, which produces **Stage-1-weights** (pre-trained binary detector weights in ```*.pth```). 
+For the other detectors:
 
 ```bash
-bash stage_1_train.sh
-```
-
-<details>
-<summary>Note</summary>
-  
-  1. The pre-trained CLIP image encoder is the `vision_tower.pth`, which must match the LLaVA version used, and LLaVA's CLIP encoder differs from the one imported `CLIP transformers`. If using a new CLIP-based model, load weights from LLaVA's pretrained models from scratch~
-
-  2. In `M2F2Det/models/model.py`, preprocessing is defined in the `forward()` function without additional pipeline preprocessing. This originates from LLaVA's preprocessing flow. New models must use identical preprocessing here to ensure input consistency when integrated into LLaVA.
-</details>
-
-#### Stage-2: Multi-Modal Alignment.
-
-```bash
-bash stage_2_train.sh
-```
-
-<details>
-<summary>Initialization</summary>
-  
-We merge **LLaVA-1.5-7b** and **Stage-1 weights** to initialize **LLaVADeepfakeCasualLM**, which needs to modify `config.json` of the base model (_i.e._, LLaVA-1.5-7b) as follows:
-  
-```json
-{
-  "_name_or_path": "LLaVA-1.5-7b",
-  ...
-  "deepfake_model_name": "densenet121",  // Detector type, we provide the code base for densenet and efficient. 
-  "deepfake_model_path": "/path/to/your/Stage-1 weights, such as efficient and densenet weights", 
-  "mm_vision_select_feature": "cls_patch",  // Changed from 'patch' to 'cls_patch'
-  ...
-}
-```
-
-We offer an available template and required pre-trained weights in [Google Drive](https://drive.google.com/drive/folders/1H0KcBQDu9-L0DMz0d66z1rabIy3FpGIH?usp=sharing). Also, it is also helpful to set ```low_cpu_mem_usage=False``` in around ```LLaVA/model/builder.py```#L246.
-</details>
-
-<details>
-<summary>Train MLP layers</summary>
-  
-Run the following code to randomly initialize specific MLP layers, which produces **Stage-2-init-weights**. This merging code is
-  
-```bash
-python scripts/merge_lora_weights_deepfake_random.py \
-  --model-path LLaVA-1.5-7b-with-updated-config \
-  --save-model-path new_model_path
-```
-
-Using **Stage-2-init-weights**, the following trains MLP layers and results in **Stage-2-weights-Delta**.
-```bash
-bash scripts/finetune_stage_2.sh
-```
-
-Key parameters to modify in the script:
-  
-```bash
---model_name_or_path    # Stage-2-init-weights
---data_path             # Training data JSON
---image_folder          # Base path prefix for "image" keys in data
---vision_tower          # CLIP path (we use openai/clip-vit-large-patch14-336.)
---deepfake_ckpt_path    # Pretrained detector weights, check *.pth from Stage-1-weights.
---output_dir            # Output directory for Stage-2-weights-Delta.
-```
-</details>
-
-<details>
-<summary>Merging</summary>
-  
-After fine-tuning, the follow code merges **Stage-2-weights-Delta** with **Stage-2-init-weights** into **Stage-2-weights** as:
-
-```
-python scripts/merge_lora_weights_deepfake.py
-  --model_path Stage-2-weights-Delta \
-  --model_base Stage-2-init-weights \
-  --save_path your_path
-```
-</details>
-
-#### Stage-3: LoRA Finetuning.
-
-```bash
-bash stage_3_train.sh
-```
-
-<details>
-<summary>LoRA</summary>
-  
-Using the **Stage-2-weights**, the following command conducts the LoRA fine-tuning to generate **Stage-3-weights-Delta**. 
-```bash
-bash scripts/finetune_stage_3.sh
-```
-
-Key parameters to modify in the script:
-  
-```bash
---model_name_or_path    # Stage-2-weights
---output_dir            # Output directory for Stage-3-weights-Delta.
-```
-[more defined parameters](#key1)
-</details>
-
-<details>
-<summary>Merging</summary>
-
-After training, we merge **Stage-3-weights-Delta** into **M2F2-Det** for the inference, as:
-
-```bash
-python scripts/merge_lora_weights_deepfake.py \
-  --model_path Stage-3-weights-Delta \
-  --model_base Stage-2-weights \
-  --save_path your_path
-```
-</details>
-
-### Reference
-If you would like to use our work, please cite:
-```Bibtex
-@inproceedings{ M2F2_Det_xiao,
-  author = { Xiao Guo and Xiufeng Song and Yue Zhang and Xiaohong Liu and Xiaoming Liu },
-  title = { Rethinking Vision-Language Model in Face Forensics: Multi-Modal Interpretable Forged Face Detector },
-  booktitle = {Computer Vision and Pattern Recognition },
-  year = { 2025 },
-}
-
-@inproceedings{ DDVQA,
-  title={Common sense reasoning for deepfake detection},
-  author={Zhang, Yue and Colman, Ben and Guo, Xiao and Shahriyari, Ali and Bharaj, Gaurav},
-  booktitle={European Conference on Computer Vision},
-  year={2024}
-}
+cd 3models_clean/aigi_detection
+pip install -e ".[dev]"
+python -m experiments.run_all --config configs/default.yaml --smoke-test
 ```
