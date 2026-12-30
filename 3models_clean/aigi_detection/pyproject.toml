@@ -16,7 +16,7 @@ dependencies = [
     "tensorboard>=2.13.0",
     "tqdm>=4.65.0",
     "open-clip-torch>=2.20.0",
-    "pytorch-grad-cam>=1.4.8",
+    "grad-cam>=1.4.8",
     "scipy>=1.10.0",
 ]
 
@@ -25,3 +25,6 @@ dev = ["pytest>=7.3.0", "black>=23.3.0", "isort>=5.12.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.setuptools.packages.find]
+include = ["datasets*", "evaluation*", "experiments*", "explainability*", "models*", "training*", "utils*"]
