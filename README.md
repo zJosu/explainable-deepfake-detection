@@ -33,7 +33,6 @@ Everything else is the original M2F2-Det code, kept with its history (see [Credi
 Limits you should keep in mind:
 
 - The 100 % comes from a validation split of the same dataset used for training. It most likely reflects overfitting to that generator family and says little about unseen generators.
-- No other generator (Grok, DALL-E, Midjourney, Flux...) was evaluated in a controlled way, so no claim is made about them.
 - The numbers above were logged in the Colab runs. The notebook outputs were cleared before publishing because they contained face images, so they are not reproduced in this repository.
 - The results in `3models_clean/aigi_detection/results/` come from a CPU smoke test with 100 images. They are near chance level and are **not** a comparison of CIFAKENet, AIDE and ZED.
 - The language-model stages (2 and 3) are provided as scripts, but their explanations were not evaluated after retraining.
