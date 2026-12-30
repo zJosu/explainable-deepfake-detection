@@ -40,7 +40,7 @@ Limits you should keep in mind:
 
 ## Technical decisions
 
-- **Keep CLIP frozen, train the rest of the detector.** The Stage 1 fine-tuning warm-starts from the released DenseNet-121 checkpoint, freezes the CLIP encoders, and trains the DenseNet-121 backbone, the bridge adapter and the classification head with a low learning rate. CLIP is large (ViT-L/14), already pretrained, and does not fit well with small Colab GPUs when fully trained. The artifacts that were missing are low-level, so the branch that sees them is the one that needs to change.
+- **Keep CLIP frozen, train the rest of the detector.** The Stage 1 fine-tuning warm-starts from the released DenseNet-121 checkpoint, freezes the CLIP encoders (already pretrained), and trains the DenseNet-121 backbone, the bridge adapter and the classification head with a low learning rate, to keep what the model already knows while it learns the new patterns. Freezing CLIP also keeps the memory footprint within a single Colab T4 GPU.
 - **Diagnose by branch before retraining.** The model fuses CLIP scores, CLIP features and DenseNet features. Reading each branch's vote separately showed that both said "real" on diffusion faces. That pointed to a training-domain gap, not a bug in one component, and justified adding data instead of changing the architecture.
 - **Stable Diffusion faces, CC BY 4.0.** The dataset covers three Stable Diffusion versions (1.5, 2.1, SDXL), is small enough for Colab, and has a license that allows reuse with attribution.
 - **Grad-CAM on the DenseNet branch.** The language model explains in words, but its text can sound convincing and still be wrong. Grad-CAM on `denseblock4` shows which image regions drive the detector itself, a check that does not depend on the language model.
